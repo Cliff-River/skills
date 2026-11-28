@@ -14,26 +14,37 @@ description: 为任意前端项目安装配置 Playwright 端到端测试，覆�
 | 检查项 | 判断方式 | 影响 |
 | --- | --- | --- |
 | 包管理器 | lock 文件 | 安装与运行命令 |
-| 框架 | 依赖中的 `next` / `vite` / `nuxt` / `astro` / `@sveltejs/kit` | `webServer.command` 与端口 |
-| 开发端口 | 框架默认值或 `.env` 中的 `PORT` | `baseURL` 与 `webServer.url` 必须一致 |
+| 框架 | 依赖中的 `next` / `vite` / `nuxt` / `astro` / `@sveltejs/kit` / `@vue/cli-service` / `@angular/core` / `gatsby` / `@remix-run/dev` | `webServer.command` 与端口 |
+| 启动命令与端口 | 框架默认值、`.env` 中的 `PORT`、`package.json` 的 scripts | `baseURL` 与 `webServer` 的 `command` / `url` 必须一致 |
 | 是否 monorepo | 是否存在 `pnpm-workspace.yaml` / `workspaces` 字段 | 依赖装到根还是子包 |
 | 已有测试 | 是否有 `playwright.config.*`、`vitest.config.*`、jest 配置 | 避免重复配置与用例互相扫描 |
 
-框架默认端口参考：
+框架默认启动命令与端口（`dev` 与 `preview` 端口经常不同，务必分开看）：
 
-| 框架 | 本地启动 | CI 启动（更稳） | 端口 |
-| --- | --- | --- | --- |
-| Next.js | `pnpm dev` | `pnpm build && pnpm start` | 3000 |
-| Vite | `pnpm dev` | `pnpm build && pnpm preview` | 5173 |
-| Nuxt | `pnpm dev` | `pnpm build && pnpm preview` | 3000 |
-| Astro | `pnpm dev` | `pnpm build && pnpm preview` | 4321 |
-| SvelteKit | `pnpm dev` | `pnpm build && pnpm preview` | 5173 |
+| 框架 | 本地启动 | CI 启动（更稳） | dev 端口 | preview 端口 |
+| --- | --- | --- | --- | --- |
+| Next.js | `pnpm dev` | `pnpm build && pnpm start` | 3000 | 3000 |
+| Vite（Vue / React / Solid / Svelte SPA） | `pnpm dev` | `pnpm build && pnpm preview` | 5173 | **4173** |
+| Nuxt | `pnpm dev` | `pnpm build && pnpm preview` | 3000 | 3000 |
+| Astro | `pnpm dev` | `pnpm build && pnpm preview` | 4321 | 4321 |
+| SvelteKit | `pnpm dev` | `pnpm build && pnpm preview` | 5173 | **4173** |
+| Remix | `pnpm dev` | `pnpm build && pnpm start` | 3000 | 3000 |
+| Vue CLI | `pnpm serve` | `pnpm build && npx serve -s dist -l 8080` | 8080 | 8080 |
+| Angular | `pnpm start` | `pnpm build && npx http-server dist/<project>/browser -p 4200` | 4200 | 4200 |
+| Gatsby | `pnpm develop` | `pnpm build && pnpm serve` | 8000 | **9000** |
+
+两条规则，避免端口表本身变成错误来源：
+
+- **dev 与 preview 端口不一致时，让 preview 显式对齐 dev**，配置里只保留一个 `PORT`。Vite 系加 `--port 5173`，Gatsby 用 `gatsby serve -p 8000`。否则第 4 节的 `baseURL` 无法同时服务本地与 CI。
+- **表里没有的框架，不要猜端口。** 先手动跑一次启动命令，`curl -I http://localhost:<端口>` 确认返回 200 再写进配置。Angular、Vue CLI 等没有官方 preview 命令的，用 `serve` / `http-server` 指定端口是标准做法。
 
 monorepo 注意：`pnpm add -D -w` 会装到工作区根。若被测应用是子包，用 `pnpm add -D --filter <pkg> @playwright/test` 装进该包，配置文件也放在该包内。
 
 ## 2. 安装（必须非交互）
 
 禁止直接执行 `pnpm create playwright`。它是交互式命令，Agent 环境没有 TTY，会挂到超时或静默选错默认值。
+
+下文命令以 pnpm 为例，按第 1 步探测到的包管理器等价替换：`pnpm add -D` → `npm i -D` / `yarn add -D` / `bun add -d`；`pnpm exec` → `npx` / `yarn` / `bunx`；`pnpm dlx` → `npx`。
 
 方式 A，手工三步（推荐，产物完全可控）：
 
@@ -74,7 +85,7 @@ E2E 统一放项目根目录的 `e2e/`，不要用 `tests/`（会与单测抢目
 ```ts
 import { defineConfig, devices } from '@playwright/test'
 
-const PORT = Number(process.env.PORT ?? 3000)
+const PORT = Number(process.env.PORT ?? 3000) // 换成第 1 步探测到的端口，如 Vite 系 5173
 const baseURL = `http://localhost:${PORT}`
 
 export default defineConfig({
@@ -203,7 +214,7 @@ jobs:
 - **端口冲突要显式声明。** 同时开多个项目时设 `PORT` 环境变量，并让 `baseURL` 同步。
 - **共享浏览器缓存有权限陷阱。** 用管理员权限执行过一次 `playwright install`，普通用户后续会失败。缓存目录在 Windows 是 `%LOCALAPPDATA%\ms-playwright`。
 - **升级 Playwright 会新增 revision 目录，旧的不删。** 磁盘会持续增长，清理用 `pnpm exec playwright uninstall --all`（会波及所有项目）。
-- **框架构建可能全仓类型检查。** 如 Next.js 的 `next build` 会检查 `tsconfig.json` include 范围内的 `e2e/*.spec.ts`，这些文件必须能通过类型检查。
+- **框架构建可能全仓类型检查。** `next build`、`tsc --noEmit`、`vue-tsc --noEmit`、Nuxt 经 `.nuxt/tsconfig.json` 继承的检查，都会把 `tsconfig.json` include 范围内的 `e2e/*.spec.ts` 纳入，这些文件必须能通过类型检查；否则构建阶段就会失败，而不是跑到测试那一步才报错。
 - **登录态不要每次用例重登。** 用 `storageState` 存到 `e2e/.auth/`（已 gitignore），在 `projects` 或 `test.use` 中复用。
 
 ## 10. 完成后的汇报

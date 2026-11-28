@@ -7,7 +7,7 @@
 | 技能 | 用途 | 不适用 |
 | --- | --- | --- |
 | [nextjs-vitest-setup](skills/nextjs-vitest-setup/SKILL.md) | 为已存在的 Next.js 项目接入 Vitest：依赖安装、配置、路径别名、setup 文件、Next 模块 mock、冒烟验证 | Jest、Playwright、日常编写测试 |
-| [playwright-e2e-setup](skills/playwright-e2e-setup/SKILL.md) | 为任意前端项目接入 Playwright：非交互安装、`playwright.config.ts`、`e2e/` 目录约定、`webServer` 与 `baseURL`、GitHub Actions | 编写业务用例、组件测试 |
+| [playwright-e2e-setup](skills/playwright-e2e-setup/SKILL.md) | 为任意前端项目接入 Playwright：非交互安装、`playwright.config.ts`、`e2e/` 目录约定、`webServer` 与 `baseURL`、多框架启动端口对照、GitHub Actions | 编写业务用例、组件测试 |
 
 两个技能可组合使用：先接入 Vitest 做单元测试，再接入 Playwright 做端到端测试，二者通过目录（`e2e/`）与后缀（`*.spec.ts` / `*.test.tsx`）隔离。
 
