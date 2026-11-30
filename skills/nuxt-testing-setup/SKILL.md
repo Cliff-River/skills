@@ -65,7 +65,19 @@ pnpm add -D @nuxt/test-utils vitest @vue/test-utils happy-dom playwright-core
 import { defineConfig } from 'vitest/config'
 import { defineVitestProject } from '@nuxt/test-utils/config'
 
+// Nuxt / 构建产物必须从 watcher 排除，否则 watch 模式会被自身构建输出唤醒，
+// 造成「没改文件也一直重跑」的死循环（详见「Nuxt 专属坑」）。
+const watchIgnored = [
+  /[/\\]\.nuxt([/\\]|$)/,
+  /[/\\]\.output([/\\]|$)/,
+  /[/\\]\.nitro([/\\]|$)/,
+  /[/\\]\.data([/\\]|$)/,
+  /[/\\]test-results([/\\]|$)/,
+  /[/\\]coverage([/\\]|$)/,
+]
+
 export default defineConfig({
+  server: { watch: { ignored: watchIgnored } }, // 必须放根级，见下方说明
   test: {
     projects: [
       {
@@ -94,6 +106,9 @@ export default defineConfig({
 })
 ```
 
+- `server.watch.ignored` **必须写在根级 `server`**，不能只写进每个 project：Vitest 的 watcher 取的是根 server（`this.vitest.vite.watcher`），per-project 的 `server.watch.ignored` 管不到它。
+- 用 **RegExp** 而不是 glob：Windows 下路径是反斜杠，`**/.nuxt/**` 这类 glob 匹配不稳；RegExp 跨平台可靠。
+- Vitest 5 已移除 `watchExclude`，watch 忽略一律走 Vite 的 `server.watch.ignored`。
 - `defineVitestProject` 只包 `nuxt` 环境。`unit` 与 `e2e` 用普通 project，不要包进去。
 - 需要改 Nuxt 环境行为时加 `test.environmentOptions.nuxt`：
 
@@ -410,6 +425,9 @@ jobs:
 - **工厂函数被提升。** `mockComponent` / `mockNuxtImport` 的工厂里引用局部变量会报未定义，改用 `await import()`。
 - **`renderSuspended` 需要 `globals: true`。** 否则 Testing Library 不会自动清理，DOM 会跨文件残留。
 - **`@vitest-environment` 注释不够用。** 它不会加载 Nuxt Vite 插件，环境里没有 auto-imports，换环境请改 project 的 `include`。
+- **watch 模式被自己的构建产物唤醒，无限重跑。** 典型现象：用户说「我没改文件，测试却在不断重跑」，以为是卡死。根因有两层：① `test` 脚本写成裸 `vitest`，默认进 watch；② 更隐蔽的是自触发闭环——`@nuxt/test-utils/e2e` 的 `setup()` 每次构建都往**项目内**写 `.nuxt/test/<随机ID>/output/server/package.json`（源码里 `resolve(rootDir, '.nuxt', 'test', randomId)`），该路径命中 Vitest 默认 `forceRerunTriggers` 的 `**/package.json`，且 `registerWatcher()` 会 `watcher.add(forceRerunTriggers)` 主动纳入监听 → 全量重跑 → 又生成新的随机目录 → 再次命中 → 无限循环。日志里会看到递增的 `RERUN .nuxt/test/<id>/output/server/package.json x1/x2/...`。
+  排查：单独跑 `vitest --watch --project e2e`（或 `test:watch`）看是否反复出现 `RERUN`。
+  修复：在**根级** `server.watch.ignored` 用 RegExp 排除 `.nuxt`/`.output`/`.nitro`/`.data`/`test-results`/`coverage`（写法见第 4 节）；放进各 project 无效，因为 watcher 用的是根 Vite server。注意负向 glob（如 `['**/package.json', '!**/.nuxt/**']`）在 picomatch 数组里**不会**生效，别指望用它排除。
 - **`setup()` 默认 build 很慢。** 本地调试用 `host` 指向已运行服务器；CI 保持默认，测的是构建产物。
 - **水合竞态。** 只靠 `page.goto` 或 `$fetch` 后立刻点击会偶发失败，用 `waitUntil: 'hydration'` 或 `createPage`。
 - **外部 API 会真的发请求。** 用 `registerEndpoint` 或 `$test` 覆盖 `baseURL`，否则 E2E 依赖网络。
