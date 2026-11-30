@@ -341,7 +341,12 @@ playwright-report/
 blob-report/
 playwright/.cache/
 test/e2e/.auth/
+coverage/
+.nuxtrc
 ```
+
+- **`.nuxtrc` 必须忽略。** `@nuxt/test-utils` 在 Vitest 启动 Nuxt 项目时会自动在项目根生成 `.nuxtrc`（内容形如 `setups.@nuxt/test-utils="4.4.0"`），记录当前生效的 test-utils setup 版本；每次跑测试都会重新生成，属于运行时产物，不该进版本库。`.nuxt`/`.output` 等已被 Nuxt 默认 `.gitignore` 覆盖，但 `.nuxtrc` 不会被，需显式添加。
+- 验证是否生效：`git check-ignore -v <path>`，能看到命中的规则行即为正确。
 
 ## 10. 验证
 
